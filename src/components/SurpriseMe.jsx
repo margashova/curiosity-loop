@@ -1,22 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useCategories } from '../lib/categories'
 import { supabase } from '../lib/supabase'
 import { pickIdea, reason } from '../lib/suggestions'
 
+// Postgres and PostgREST codes for a table that isn't there.
+const MISSING_TABLE = ['42P01', 'PGRST205']
+
 export default function SurpriseMe({ topics, onAdd }) {
-  const { colorOf, labelOf } = useCategories()
-  const [ideas, setIdeas] = useState(null) // null until loaded, false if the table isn't there
+  const { categories, colorOf, labelOf } = useCategories()
+  const [ideas, setIdeas] = useState(null) // null until loaded, or 'missing' / 'failed'
   const [idea, setIdea] = useState(null)
   const [shown, setShown] = useState([])
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setIdeas(null)
     supabase
       .from('topic_suggestions')
       .select('id, name, category, tease, because, seen_at')
       .is('added_at', null)
-      .then(({ data, error }) => setIdeas(error ? false : data))
+      .then(({ data, error }) => {
+        if (!error) return setIdeas(data)
+        setIdeas(MISSING_TABLE.includes(error.code) ? 'missing' : 'failed')
+      })
   }, [])
+
+  useEffect(load, [load])
+
+  // An idea filed under a removed folder would bring the folder back.
+  const hasFolder = i => categories.some(c => c.id === i.category)
+  const usable = Array.isArray(ideas) ? ideas.filter(hasFolder) : []
 
   const mark = (id, field) =>
     supabase.from('topic_suggestions').update({ [field]: new Date().toISOString() }).eq('id', id)
@@ -24,7 +37,7 @@ export default function SurpriseMe({ topics, onAdd }) {
 
   function surprise() {
     // Once every idea has been round, start again, but never repeat the one showing.
-    const next = pickIdea(ideas, topics, shown) || pickIdea(ideas, topics, idea ? [idea.id] : [])
+    const next = pickIdea(usable, topics, shown) || pickIdea(usable, topics, idea ? [idea.id] : [])
     if (!next) return
     setShown(prev => (prev.includes(next.id) ? [next.id] : [...prev, next.id]))
     setIdea(next)
@@ -41,7 +54,7 @@ export default function SurpriseMe({ topics, onAdd }) {
     setIdea(null)
   }
 
-  if (idea) {
+  if (idea && hasFolder(idea)) {
     return (
       <section aria-label="Surprise me" aria-live="polite">
         <div className="idea" key={idea.id}>
@@ -52,7 +65,7 @@ export default function SurpriseMe({ topics, onAdd }) {
             <p className="why">{reason(idea.because)}</p>
             <div className="idea-actions">
               <button className="btn" onClick={keep} disabled={saving}>Add it</button>
-              <button className="btn-line" onClick={surprise}>Another one</button>
+              {pickIdea(usable, topics, [idea.id]) && <button className="btn-line" onClick={surprise}>Another one</button>}
               <button className="btn-line quiet" onClick={() => setIdea(null)}>Not now</button>
             </div>
           </div>
@@ -61,17 +74,19 @@ export default function SurpriseMe({ topics, onAdd }) {
     )
   }
 
-  const any = ideas && pickIdea(ideas, topics, [])
+  const any = pickIdea(usable, topics, [])
+  let note = 'Get a topic picked from what you already like.'
+  if (ideas === 'failed') note = 'Couldn’t fetch ideas just now.'
+  else if (Array.isArray(ideas) && !any) note = 'New ideas arrive with your next daily fact.'
   return (
     <section className="surprise" aria-label="Surprise me">
       <div>
         <h2 className="display md">Out of ideas?</h2>
-        {ideas === false
+        {ideas === 'missing'
           ? <p>Surprise me and new categories need one setup step: run the file in <code>supabase/</code> in the Supabase SQL Editor.</p>
-          : ideas && !any
-            ? <p>New ideas arrive with your next daily fact.</p>
-            : <p>Get a topic picked from what you already like.</p>}
+          : <p>{note}</p>}
       </div>
+      {ideas === 'failed' && <button className="btn-line solid" onClick={load}>Try again</button>}
       {any && <button className="btn-line solid" onClick={surprise}>Surprise me</button>}
     </section>
   )

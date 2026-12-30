@@ -1,4 +1,4 @@
-import { useState, Component } from 'react'
+import { useState, useEffect, Component } from 'react'
 import QuizView from './views/QuizView'
 import QuizHistoryView from './views/QuizHistoryView'
 import TopicsView from './views/TopicsView'
@@ -6,6 +6,7 @@ import Notice from './components/Notice'
 import NotConfigured from './components/NotConfigured'
 import { CrayonFilter, LoopMark, Underline } from './components/Drawings'
 import { CategoriesProvider } from './lib/categories'
+import { finishRemovals } from './lib/removals'
 import { isConfigured } from './lib/supabase'
 
 const NAV_TABS = [
@@ -28,6 +29,8 @@ class ErrorBoundary extends Component {
 export default function App() {
   // `visit` remounts the view, so tapping the open tab leaves a quiz and reloads.
   const [{ view, visit }, setPage] = useState({ view: 'quiz', visit: 0 })
+  // A removal the last visit didn't finish shouldn't wait for the Topics tab.
+  useEffect(() => { finishRemovals() }, [])
   const go = id => {
     setPage(prev => ({ view: id, visit: prev.visit + 1 }))
     window.scrollTo(0, 0)

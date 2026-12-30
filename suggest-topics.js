@@ -1,6 +1,7 @@
 import dotenv from 'dotenv'
 dotenv.config({ override: true })
 
+import { fileURLToPath } from 'node:url'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 
@@ -29,11 +30,17 @@ export async function topUpSuggestions() {
     return data
   }
 
-  const suggestions = await fetchRows('topic_suggestions', 'name, seen_at, added_at')
-  if (suggestions.filter(s => !s.seen_at && !s.added_at).length >= LOW_WATER) return 0
-
+  const suggestions = await fetchRows('topic_suggestions', 'name, category, seen_at, added_at')
   const topics = await fetchRows('topics', 'name, category, paused')
   const categories = await fetchRows('categories', 'id, label')
+
+  // Count only what the app will show: not already a topic, and its folder still exists.
+  const owned = new Set(topics.map(t => t.name.toLowerCase()))
+  const folders = new Set(categories.map(c => c.id))
+  const stock = suggestions.filter(s =>
+    !s.seen_at && !s.added_at && folders.has(s.category) && !owned.has(s.name.toLowerCase()))
+  if (stock.length >= LOW_WATER) return 0
+
   const liked = topics.filter(t => !t.paused)
   if (!liked.length || !categories.length) return 0
 
@@ -97,7 +104,7 @@ export async function topUpSuggestions() {
 }
 
 // Run directly if called as main module
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   topUpSuggestions()
     .then(count => console.log(count ? `✓ Added ${count} topic suggestions` : '✓ Enough suggestions in stock'))
     .catch(err => {

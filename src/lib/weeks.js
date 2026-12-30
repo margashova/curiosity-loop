@@ -1,18 +1,27 @@
 import { supabase } from './supabase'
 import { weekKey, weekRange } from './dates'
 
+const PAGE_SIZE = 1000
+
 // Loads facts with their questions and groups them by week, newest week first.
 export async function fetchWeeks({ limit } = {}) {
-  let query = supabase
-    .from('facts')
-    .select('id, topic_name, category, fact_text, sent_at, quizzed, quiz_questions(id, question, options, correct_index, explanation)')
-    .order('sent_at', { ascending: false })
-    .order('id', { referencedTable: 'quiz_questions' })
-  if (limit) query = query.limit(limit)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return groupByWeek(data || [])
+  // Supabase caps how many rows one request returns, so read until we have all we want.
+  const facts = []
+  let total = Infinity
+  while (facts.length < total) {
+    const { data, count, error } = await supabase
+      .from('facts')
+      .select('id, topic_name, category, fact_text, sent_at, quizzed, quiz_questions(id, question, options, correct_index, explanation)', { count: 'exact' })
+      .order('sent_at', { ascending: false })
+      .order('id')
+      .order('id', { referencedTable: 'quiz_questions' })
+      .range(facts.length, (limit || facts.length + PAGE_SIZE) - 1)
+    if (error) throw new Error(error.message)
+    if (!data.length) break
+    facts.push(...data)
+    total = Math.min(count ?? Infinity, limit || Infinity)
+  }
+  return groupByWeek(facts)
 }
 
 export function groupByWeek(facts) {

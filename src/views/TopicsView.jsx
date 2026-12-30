@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCategories } from '../lib/categories'
+import { commitDelete, deleteOnExit, finishRemovals, forgetRemoval, holdRemoval } from '../lib/removals'
 import { supabase } from '../lib/supabase'
 import AddTopicForm from '../components/AddTopicForm'
 import { Backdrop } from '../components/Drawings'
@@ -23,6 +24,7 @@ export default function TopicsView() {
 
   const load = useCallback(async () => {
     setLoading(true)
+    await finishRemovals() // or a topic just removed would be listed again
     const { data, error } = await supabase.from('topics_with_stats').select('*').order('name')
     setLoadError(error?.message || null)
     setTopics(data || [])
@@ -38,8 +40,9 @@ export default function TopicsView() {
     clearTimeout(waiting.timer)
     pending.current = null
     setRemoved(null)
-    const { error } = await supabase.from('topics').delete().eq('id', waiting.topic.id)
+    const { error } = await commitDelete(waiting.topic.id)
     if (error) {
+      forgetRemoval(waiting.topic.id) // it's back on screen, so don't delete it later
       setTopics(prev => [...prev, waiting.topic])
       setProblem(`Couldn’t remove ${waiting.topic.name}: ${error.message}`)
     }
@@ -47,10 +50,25 @@ export default function TopicsView() {
 
   useEffect(() => () => { commitRemoval() }, [commitRemoval])
 
+  // Closing or reloading doesn't unmount, so send the delete on the way out.
+  useEffect(() => {
+    function leave() {
+      const waiting = pending.current
+      if (!waiting) return
+      clearTimeout(waiting.timer)
+      pending.current = null
+      setRemoved(null)
+      deleteOnExit(waiting.topic.id)
+    }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [])
+
   function handleDelete(topic) {
     commitRemoval()
     setProblem(null)
     setTopics(prev => prev.filter(t => t.id !== topic.id))
+    holdRemoval(topic.id)
     pending.current = { topic, timer: setTimeout(commitRemoval, UNDO_MS) }
     setRemoved({ topic, category: categories.find(c => c.id === topic.category) })
   }
@@ -59,6 +77,7 @@ export default function TopicsView() {
     const { topic, category: folder } = removed
     clearTimeout(pending.current?.timer)
     pending.current = null
+    forgetRemoval(topic.id)
     setRemoved(null)
     setTopics(prev => [...prev, topic])
     if (folder && !categories.some(c => c.id === folder.id)) {
