@@ -1,64 +1,68 @@
-import { useState, Component } from 'react'
+import { useState, useEffect, Component } from 'react'
 import QuizView from './views/QuizView'
+import QuizHistoryView from './views/QuizHistoryView'
 import TopicsView from './views/TopicsView'
+import Notice from './components/Notice'
+import NotConfigured from './components/NotConfigured'
+import { CrayonFilter, LoopMark, Underline } from './components/Drawings'
+import { CategoriesProvider } from './lib/categories'
+import { finishRemovals } from './lib/removals'
+import { isConfigured } from './lib/supabase'
 
 const NAV_TABS = [
   { id: 'quiz', label: 'Quiz' },
+  { id: 'history', label: 'History' },
   { id: 'topics', label: 'Topics' },
 ]
 
 class ErrorBoundary extends Component {
   state = { error: null }
-  static getDerivedStateFromError(e) { return { error: e } }
+  static getDerivedStateFromError(error) { return { error } }
   render() {
-    if (this.state.error) return (
-      <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--terra)', fontSize: '14px' }}>
-        Something went wrong: {this.state.error.message}
-      </div>
-    )
+    if (this.state.error) {
+      return <Notice title="Something went wrong">{this.state.error.message}</Notice>
+    }
     return this.props.children
   }
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState('quiz')
+  // `visit` remounts the view, so tapping the open tab leaves a quiz and reloads.
+  const [{ view, visit }, setPage] = useState({ view: 'quiz', visit: 0 })
+  // A removal the last visit didn't finish shouldn't wait for the Topics tab.
+  useEffect(() => { finishRemovals() }, [])
+  const go = id => {
+    setPage(prev => ({ view: id, visit: prev.visit + 1 }))
+    window.scrollTo(0, 0)
+  }
 
   return (
-    <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
-      {/* Nav */}
-      <header style={{ padding: '12px 20px', background: 'var(--cream3)', borderBottom: '0.5px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 10 }}>
-        <span style={{ fontFamily: 'var(--font-serif)', fontSize: '16px', fontWeight: '500', color: 'var(--ink2)' }}>
-          Curiosity Loop
-        </span>
-
-        <div style={{ display: 'flex', gap: '2px', background: 'var(--cream3)', padding: '3px', borderRadius: '12px', border: '0.5px solid var(--border2)' }}>
-          {NAV_TABS.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveView(tab.id)}
-              style={{
-                padding: '6px 16px',
-                borderRadius: '10px',
-                fontSize: '14px',
-                fontWeight: '500',
-                color: activeView === tab.id ? 'var(--ink)' : 'var(--ink3)',
-                background: activeView === tab.id ? 'var(--cream)' : 'transparent',
-                border: activeView === tab.id ? '0.5px solid var(--border)' : '0.5px solid transparent',
-                transition: 'all 0.15s',
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
+    <CategoriesProvider>
+      <div className="app">
+        <CrayonFilter />
+        <div className="wrap" style={{ zIndex: 1 }}>
+          <header className="header">
+            <div className="brand">
+              <LoopMark title="Curiosity Loop" width={44} height={30} strokeWidth={4} />
+              <span className="display" aria-hidden="true">Curiosity Loop</span>
+            </div>
+            <nav className="nav" aria-label="Main">
+              {NAV_TABS.map(tab => (
+                <button key={tab.id} onClick={() => go(tab.id)} aria-current={view === tab.id ? 'page' : undefined}>
+                  {tab.label}
+                  {view === tab.id && <Underline />}
+                </button>
+              ))}
+            </nav>
+          </header>
+          <ErrorBoundary key={visit}>
+            {!isConfigured ? <NotConfigured />
+              : view === 'quiz' ? <QuizView onHistory={() => go('history')} />
+              : view === 'history' ? <QuizHistoryView />
+              : <TopicsView />}
+          </ErrorBoundary>
         </div>
-      </header>
-
-      {/* Content */}
-      <main style={{ flex: 1 }}>
-        <ErrorBoundary>
-          {activeView === 'quiz' ? <QuizView /> : <TopicsView />}
-        </ErrorBoundary>
-      </main>
-    </div>
+      </div>
+    </CategoriesProvider>
   )
 }

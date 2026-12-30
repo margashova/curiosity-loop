@@ -1,49 +1,51 @@
 import { useState } from 'react'
+import { useCategories } from '../lib/categories'
+import { CategoryName, Swatches } from './CategoryFields'
 
-const CATEGORIES = ['wine', 'design', 'science', 'culture']
+const NEW = '__new__'
 
-export default function AddTopicForm({ onAdd }) {
+export default function AddTopicForm({ category, onCategoryChange, onAdd, nameRef }) {
+  const { categories, canEdit, add, freeColor } = useCategories()
   const [name, setName] = useState('')
-  const [category, setCategory] = useState('wine')
-  const [loading, setLoading] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newColor, setNewColor] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  const selected = categories.some(c => c.id === category) || category === NEW ? category : categories[0]?.id ?? NEW
 
   async function handleSubmit(e) {
     e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) return
-    setLoading(true)
-    await onAdd(trimmed, category)
+    const topic = name.trim()
+    if (!topic || (selected === NEW && !newName.trim())) return
+    setSaving(true)
+    const saved = await onAdd(topic, () => (selected === NEW ? add(newName, newColor || freeColor) : selected))
+    setSaving(false)
+    if (!saved) return
+    onCategoryChange(saved)
     setName('')
-    setLoading(false)
+    setNewName('')
+    setNewColor(null)
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-      <input
-        value={name}
-        onChange={e => setName(e.target.value)}
-        placeholder="New topic…"
-        required
-        style={{ flex: 1, minWidth: '160px', padding: '10px 14px', background: 'var(--cream2)', border: '0.5px solid var(--border)', borderRadius: '14px', fontSize: '14px', color: 'var(--ink)', outline: 'none' }}
-        onFocus={e => e.target.style.borderColor = 'var(--border2)'}
-        onBlur={e => e.target.style.borderColor = 'var(--border)'}
-      />
-      <select
-        value={category}
-        onChange={e => setCategory(e.target.value)}
-        style={{ padding: '10px 14px', background: 'var(--cream2)', border: '0.5px solid var(--border)', borderRadius: '14px', fontSize: '14px', color: 'var(--ink)', outline: 'none', cursor: 'pointer' }}
-      >
-        {CATEGORIES.map(c => (
-          <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
-        ))}
-      </select>
-      <button
-        type="submit"
-        disabled={loading || !name.trim()}
-        style={{ padding: '10px 20px', background: 'var(--terra)', color: '#FFF8F5', borderRadius: '12px', fontSize: '14px', fontWeight: '500', opacity: loading || !name.trim() ? 0.5 : 1, transition: 'opacity 0.15s' }}
-      >
-        {loading ? 'Adding…' : 'Add topic'}
-      </button>
+    <form className="add-card" onSubmit={handleSubmit}>
+      <h2 className="display md">Add a topic</h2>
+      <label className="field wide">Topic
+        <input ref={nameRef} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Japanese joinery" required />
+      </label>
+      <label className="field">Category
+        <select value={selected} onChange={e => onCategoryChange(e.target.value)}>
+          {categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {canEdit && <option value={NEW}>New category…</option>}
+        </select>
+      </label>
+      {selected === NEW && (
+        <div className="new-in-form">
+          <CategoryName label="Name the category" value={newName} onChange={setNewName} />
+          <Swatches value={newColor || freeColor} onChange={setNewColor} />
+        </div>
+      )}
+      <button className="btn" type="submit" disabled={saving}>{saving ? 'Adding…' : 'Add topic'}</button>
     </form>
   )
 }

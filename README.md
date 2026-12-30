@@ -1,6 +1,6 @@
 # Curiosity Loop
 
-A small React + Vite app for a curiosity-style quiz and topic list, backed by Supabase. Optional automation: a Telegram bot workflow and a scheduled GitHub Action that runs `telegram-bot.js`.
+A small React + Vite app for a weekly curiosity quiz, a history of past weeks and a topic list, backed by Supabase. Optional automation: a Telegram bot workflow and a scheduled GitHub Action that runs `telegram-bot.js`.
 
 ## Stack
 
@@ -41,6 +41,26 @@ npm run dev
 
 `.env` is gitignored. Use `.env.example` as a template.
 
+## Database
+
+The app uses `topics`, `facts` and `quiz_questions`, plus the `topics_with_stats` view.
+
+On top of the original schema, run these once in Supabase → SQL Editor:
+
+- `supabase/2026-12-30-categories-and-suggestions.sql` adds the tables for custom categories and "Surprise me". Without them the app works with the four built-in categories.
+- `supabase/2026-12-30-keep-facts-and-mark-taken.sql` keeps a topic's facts when the topic is removed, and lets the app mark facts as taken.
+
+Then run `npm run suggest` to fill the first batch of suggestions. It needs the script variables above. After that the daily job tops them up when fewer than six unseen ideas are left.
+
+## Where quiz scores live
+
+Scores are kept in the browser's `localStorage`, not in Supabase, so each browser has its own:
+
+- `quiz_results`: `{ "2026-05-18": { "correct": 7, "total": 10 } }`, keyed by the Monday of the week in local time
+- `quiz_progress`: answers from a quiz you left halfway
+
+Finishing a quiz also sets `facts.quizzed`, so other devices know the week was taken.
+
 ## GitHub Actions: daily workflow
 
 Workflow: `.github/workflows/daily-fact.yml` (scheduled + manual `workflow_dispatch`).
@@ -53,6 +73,8 @@ Configure these **repository secrets** (Settings → Secrets and variables → A
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
 - `QUIZ_URL`
+
+GitHub switches scheduled workflows off after 60 days without activity in the repo. If facts stop arriving, open **Actions → Daily Fact** and choose **Enable workflow**.
 
 ## Deploying the web app (overview)
 
@@ -71,7 +93,7 @@ Use this before tagging a release or promoting a deploy to production.
 - [ ] Supabase RLS/policies reviewed for anything new in this release.
 - [ ] If using the daily Action: required repo secrets present; run **Actions → Daily Fact → Run workflow** once to verify.
 - [ ] `QUIZ_URL` and Telegram settings point at the intended environment (staging vs production).
-- [ ] After deploy: open the live site, run through Quiz and Topics flows.
+- [ ] After deploy: open the live site, run through Quiz, History and Topics flows.
 
 ## License
 

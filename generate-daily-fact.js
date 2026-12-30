@@ -1,6 +1,7 @@
 import dotenv from 'dotenv'
 dotenv.config({ override: true })
 
+import { fileURLToPath } from 'node:url'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 
@@ -131,7 +132,7 @@ export async function run() {
 }
 
 // Run directly if called as main module
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   run()
     .then(result => {
       console.log('✓ Daily fact generated')
