@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useCategories } from '../lib/categories'
-import { weekKey } from '../lib/dates'
+import { shortDay, weekKey } from '../lib/dates'
 import { getProgress, getResults } from '../lib/results'
 import { useWeeks } from '../lib/useWeeks'
 import { isTaken, plural } from '../lib/weeks'
 import { Backdrop, Stamp } from '../components/Drawings'
+import FactCard from '../components/FactCard'
 import Notice from '../components/Notice'
 import WeekQuiz from '../components/WeekQuiz'
 
@@ -85,7 +86,7 @@ function WeekFolder({ week, position, result, taken, onStart }) {
   const background = taken ? 'var(--folder-done)' : 'var(--folder)'
 
   return (
-    <li className="folder" style={{ animationDelay: `${(position % PAGE) * 0.07}s` }}>
+    <li className={`folder ${open ? 'open' : ''}`} style={{ animationDelay: `${(position % PAGE) * 0.07}s` }}>
       <h2 className="tab" style={{ margin: 0, marginLeft: `min(${TAB_OFFSET[position % 3]}%, 100% - 226px)`, background }}>{week.range}</h2>
       <div className="folder-body" style={{ background }}>
         <div className="week-row">
@@ -103,9 +104,7 @@ function WeekFolder({ week, position, result, taken, onStart }) {
         </div>
         {open && (
           <ul className="facts">
-            {week.facts.map(f => (
-              <li key={f.id} style={{ borderTopColor: colorOf(f.category) }}><strong>{f.topic_name}</strong><br />{f.fact_text}</li>
-            ))}
+            {week.facts.map(f => <FactCard key={f.id} fact={f} date={shortDay(f.sent_at)} />)}
           </ul>
         )}
       </div>

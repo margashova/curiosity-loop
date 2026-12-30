@@ -49,6 +49,12 @@ On top of the original schema, run these once in Supabase → SQL Editor:
 
 - `supabase/2026-12-30-categories-and-suggestions.sql` adds the tables for custom categories and "Surprise me". Without them the app works with the four built-in categories.
 - `supabase/2026-12-30-keep-facts-and-mark-taken.sql` keeps a topic's facts when the topic is removed, and lets the app mark facts as taken.
+- `supabase/2026-12-30-fact-titles.sql` adds a title to each fact. After running it, `node backfill-titles.js` writes titles for the facts you already have.
+- `supabase/2026-12-30-saved-facts.sql` adds saved facts.
+
+## Telegram "Save" button
+
+Deploy `supabase/functions/telegram-save` with JWT verification off (Telegram sends no Supabase key; the function checks its own secret), then run `node telegram-webhook.js` once. Adding `TELEGRAM_BOT_TOKEN` to the function's secrets also shows a short "Saved" notice on each tap.
 
 Then run `npm run suggest` to fill the first batch of suggestions. It needs the script variables above. After that the daily job tops them up when fewer than six unseen ideas are left.
 

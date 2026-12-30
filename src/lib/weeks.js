@@ -11,7 +11,7 @@ export async function fetchWeeks({ limit } = {}) {
   while (facts.length < total) {
     const { data, count, error } = await supabase
       .from('facts')
-      .select('id, topic_name, category, fact_text, sent_at, quizzed, quiz_questions(id, question, options, correct_index, explanation)', { count: 'exact' })
+      .select('*, quiz_questions(id, question, options, correct_index, explanation)', { count: 'exact' })
       .order('sent_at', { ascending: false })
       .order('id')
       .order('id', { referencedTable: 'quiz_questions' })
@@ -47,6 +47,7 @@ export function groupByWeek(facts) {
             topic_name: fact.topic_name,
             category: fact.category,
             fact_text: fact.fact_text,
+            title: fact.title,
           }))
         ),
       }
