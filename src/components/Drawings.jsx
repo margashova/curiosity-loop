@@ -61,7 +61,7 @@ export function Stamp({ correct, total, size, tilt }) {
 }
 
 const GROUNDS = {
-  quiz: { pattern: 'ruled', line: '#F09A80', width: 22 },
+  home: { pattern: 'ruled' },
   history: { pattern: 'squared', line: '#FFF3CF', width: 18 },
   question: { pattern: 'ruled' },
   score: { pattern: 'ruled', line: '#FFE3A0', width: 22 },

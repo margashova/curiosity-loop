@@ -11,12 +11,23 @@ if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
   process.exit(1)
 }
 
-async function sendTelegramMessage(text) {
+// "Save" is handled by the telegram-save function. The link opens the fact on the site.
+function buttons(factId) {
+  const row = [{ text: '🔖 Save', callback_data: `save:${factId}` }]
+  if (QUIZ_URL) {
+    const link = new URL(QUIZ_URL)
+    link.searchParams.set('fact', factId)
+    row.push({ text: 'Read on site ↗', url: link.href })
+  }
+  return { inline_keyboard: [row] }
+}
+
+async function sendTelegramMessage(text, replyMarkup) {
   const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text, parse_mode: 'HTML' }),
+    body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text, parse_mode: 'HTML', reply_markup: replyMarkup }),
   })
   const data = await res.json()
   if (!data.ok) throw new Error(`Telegram API error: ${data.description}`)
@@ -35,9 +46,9 @@ function formatMessage(topicName, title, factText) {
 }
 
 run()
-  .then(async ({ topicName, title, factText }) => {
+  .then(async ({ topicName, title, factText, factId }) => {
     const text = formatMessage(topicName, title, factText)
-    await sendTelegramMessage(text)
+    await sendTelegramMessage(text, buttons(factId))
     console.log('✓ Fact generated and sent to Telegram')
     console.log(`  Topic: ${topicName}`)
 

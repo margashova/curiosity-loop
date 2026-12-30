@@ -5,7 +5,7 @@ import { getProgress, getResults } from '../lib/results'
 import { useWeeks } from '../lib/useWeeks'
 import { isTaken, plural } from '../lib/weeks'
 import { Backdrop, Stamp } from '../components/Drawings'
-import FactText from '../components/FactText'
+import FactCard from '../components/FactCard'
 import Notice from '../components/Notice'
 import WeekQuiz from '../components/WeekQuiz'
 
@@ -104,16 +104,7 @@ function WeekFolder({ week, position, result, taken, onStart }) {
         </div>
         {open && (
           <ul className="facts">
-            {week.facts.map(f => (
-              <li key={f.id}>
-                <p className="fact-meta">
-                  <span style={{ background: colorOf(f.category) }}>{f.topic_name}</span>
-                  <span>{shortDay(f.sent_at)}</span>
-                </p>
-                {f.title && <h3 className="display">{f.title}</h3>}
-                <FactText text={f.fact_text} />
-              </li>
-            ))}
+            {week.facts.map(f => <FactCard key={f.id} fact={f} date={shortDay(f.sent_at)} />)}
           </ul>
         )}
       </div>
