@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useCategories } from '../lib/categories'
 import { Stamp, Tick } from './Drawings'
+import FactText from './FactText'
 
 function headline(correct, total) {
   if (correct === total) return 'All of it stuck'
@@ -46,7 +47,8 @@ export default function ScoreScreen({ week, questions, answers, onRetry, onHisto
               {again.map(f => (
                 <li key={f.fact_id} style={{ background: colorOf(f.category) }}>
                   <div><span>{f.topic_name}</span><span>{f.right} of {f.total}</span></div>
-                  {f.fact_text}
+                  {f.title && <h3 className="display">{f.title}</h3>}
+                  <FactText text={f.fact_text} />
                 </li>
               ))}
             </ul>

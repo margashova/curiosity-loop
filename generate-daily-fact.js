@@ -21,11 +21,13 @@ Depth guidance:
 Rules:
 1. Do NOT repeat, paraphrase, or lightly restate any fact already listed under "Previous facts covered".
 2. Match the depth level specified in the user message precisely.
-3. Write fact_text in 2–5 sentences. Deeper levels warrant the longer end.
-4. Quiz questions must test the new fact, not prior ones.
+3. Write fact_text in 2–5 sentences. Deeper levels warrant the longer end. Keep sentences short enough to read in one go, and split the text into 2–3 short paragraphs separated by a blank line (\\n\\n). The first paragraph must make sense on its own, since it is shown as the preview.
+4. Write title as a specific sentence-case headline of 3–8 words that says what this fact is about. Do not just repeat the topic name.
+5. Quiz questions must test the new fact, not prior ones.
 
 Return ONLY valid JSON matching this schema — no markdown, no explanation:
 {
+  "title": "string",
   "fact_text": "string",
   "questions": [
     {
@@ -94,17 +96,18 @@ export async function run() {
   if (fenceMatch) raw = fenceMatch[1]
   const parsed = JSON.parse(raw)
 
-  const { fact_text, questions } = parsed
+  const { title, fact_text, questions } = parsed
   if (!fact_text || !Array.isArray(questions) || questions.length !== 3) {
     throw new Error('Unexpected response shape from Claude')
   }
 
   // Insert fact
-  const { data: factRow, error: factError } = await supabase
-    .from('facts')
-    .insert({ topic_id: topic.id, topic_name: topic.name, category: topic.category, fact_text, sent_at: new Date().toISOString(), quizzed: false })
-    .select()
-    .single()
+  const fact = { topic_id: topic.id, topic_name: topic.name, category: topic.category, fact_text, sent_at: new Date().toISOString(), quizzed: false }
+  const insertFact = row => supabase.from('facts').insert(row).select().single()
+
+  let { data: factRow, error: factError } = await insertFact({ ...fact, title })
+  // The title column may not be there yet. The fact matters more than its title.
+  if (factError?.code === 'PGRST204') ({ data: factRow, error: factError } = await insertFact(fact))
 
   if (factError) throw new Error(`Failed to insert fact: ${factError.message}`)
 
@@ -126,6 +129,7 @@ export async function run() {
   return {
     topicName: topic.name,
     category: topic.category,
+    title,
     factText: fact_text,
     factId: factRow.id,
   }

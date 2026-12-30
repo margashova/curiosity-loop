@@ -23,18 +23,20 @@ async function sendTelegramMessage(text) {
   return data
 }
 
-function formatMessage(topicName, factText) {
+function formatMessage(topicName, title, factText) {
   const isSunday = new Date().getDay() === 0
   const quizLine = isSunday && QUIZ_URL
     ? `\n─\nSunday: take this week's quiz → ${QUIZ_URL}`
     : ''
 
-  return `📖 <b>${topicName}</b>\n\n${factText}${quizLine}`
+  const heading = title ? `${topicName}: ${title}` : topicName
+
+  return `📖 <b>${heading}</b>\n\n${factText}${quizLine}`
 }
 
 run()
-  .then(async ({ topicName, factText }) => {
-    const text = formatMessage(topicName, factText)
+  .then(async ({ topicName, title, factText }) => {
+    const text = formatMessage(topicName, title, factText)
     await sendTelegramMessage(text)
     console.log('✓ Fact generated and sent to Telegram')
     console.log(`  Topic: ${topicName}`)
