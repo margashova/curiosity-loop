@@ -1,121 +1,168 @@
-import { useState, useEffect } from 'react'
-import { supabase, isConfigured } from '../lib/supabase'
-import TopicItem from '../components/TopicItem'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCategories } from '../lib/categories'
+import { supabase } from '../lib/supabase'
 import AddTopicForm from '../components/AddTopicForm'
-import NotConfigured from '../components/NotConfigured'
+import { Backdrop } from '../components/Drawings'
+import NewCategory from '../components/NewCategory'
+import Notice from '../components/Notice'
+import SurpriseMe from '../components/SurpriseMe'
+import TopicItem from '../components/TopicItem'
 
-const CATEGORY_ORDER = ['wine', 'design', 'science', 'culture']
-
-const CATEGORY_COLORS = {
-  wine:    '#C4603A',
-  design:  '#7B5EA7',
-  science: '#7A8C6E',
-  culture: '#C4933A',
-}
+const UNDO_MS = 10000
 
 export default function TopicsView() {
+  const { categories, canEdit, add, restore, remove, colorOf, labelOf } = useCategories()
   const [topics, setTopics] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const [problem, setProblem] = useState(null)
+  const [category, setCategory] = useState('')
+  const [removed, setRemoved] = useState(null)
+  const nameRef = useRef(null)
+  const pending = useRef(null) // the topic waiting out its Undo time
 
-  async function loadTopics() {
+  const load = useCallback(async () => {
+    setLoading(true)
     const { data, error } = await supabase.from('topics_with_stats').select('*').order('name')
-    if (error) { setError(error.message); return }
+    setLoadError(error?.message || null)
     setTopics(data || [])
-  }
-
-  useEffect(() => {
-    if (!isConfigured) { setLoading(false); return }
-    loadTopics().finally(() => setLoading(false))
+    setLoading(false)
   }, [])
 
-  async function handlePause(id) {
-    setTopics(prev => prev.map(t => t.id === id ? { ...t, paused: true } : t))
-    await supabase.from('topics').update({ paused: true }).eq('id', id)
+  useEffect(() => { load() }, [load])
+
+  // A removed topic is only deleted once Undo is gone, so undoing keeps its facts.
+  const commitRemoval = useCallback(async () => {
+    const waiting = pending.current
+    if (!waiting) return
+    clearTimeout(waiting.timer)
+    pending.current = null
+    setRemoved(null)
+    const { error } = await supabase.from('topics').delete().eq('id', waiting.topic.id)
+    if (error) {
+      setTopics(prev => [...prev, waiting.topic])
+      setProblem(`Couldn’t remove ${waiting.topic.name}: ${error.message}`)
+    }
+  }, [])
+
+  useEffect(() => () => { commitRemoval() }, [commitRemoval])
+
+  function handleDelete(topic) {
+    commitRemoval()
+    setProblem(null)
+    setTopics(prev => prev.filter(t => t.id !== topic.id))
+    pending.current = { topic, timer: setTimeout(commitRemoval, UNDO_MS) }
+    setRemoved({ topic, category: categories.find(c => c.id === topic.category) })
   }
 
-  async function handleResume(id) {
-    setTopics(prev => prev.map(t => t.id === id ? { ...t, paused: false } : t))
-    await supabase.from('topics').update({ paused: false }).eq('id', id)
-  }
-
-  async function handleRename(id, name) {
-    setTopics(prev => prev.map(t => t.id === id ? { ...t, name } : t))
-    await supabase.from('topics').update({ name }).eq('id', id)
-  }
-
-  async function handleDelete(id) {
-    setTopics(prev => prev.filter(t => t.id !== id))
-    await supabase.from('topics').delete().eq('id', id)
-  }
-
-  async function handleAdd(name, category) {
-    const { data, error } = await supabase
-      .from('topics')
-      .insert({ name, category, paused: false })
-      .select()
-      .single()
-    if (!error && data) {
-      setTopics(prev => [...prev, { ...data, fact_count: 0 }])
+  async function handleUndo() {
+    const { topic, category: folder } = removed
+    clearTimeout(pending.current?.timer)
+    pending.current = null
+    setRemoved(null)
+    setTopics(prev => [...prev, topic])
+    if (folder && !categories.some(c => c.id === folder.id)) {
+      await attempt(() => restore(folder), `Couldn’t bring back the ${folder.label} folder`)
     }
   }
 
-  const grouped = CATEGORY_ORDER.reduce((acc, cat) => {
-    const items = topics.filter(t => t.category === cat)
-    if (items.length > 0) acc[cat] = items
-    return acc
-  }, {})
+  // Runs a save and shows what went wrong if it fails.
+  async function attempt(save, message) {
+    setProblem(null)
+    try {
+      return await save()
+    } catch (error) {
+      setProblem(`${message}: ${error.message}`)
+      return null
+    }
+  }
 
-  if (!isConfigured) return <NotConfigured />
+  async function handleUpdate(topic, change) {
+    const apply = values => setTopics(prev => prev.map(t => (t.id === topic.id ? { ...t, ...values } : t)))
+    apply(change)
+    const { error } = await supabase.from('topics').update(change).eq('id', topic.id)
+    if (error) {
+      apply({ name: topic.name, paused: topic.paused })
+      setProblem(`Couldn’t update ${topic.name}: ${error.message}`)
+    }
+  }
 
-  if (loading) return (
-    <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--ink3)' }}>Loading…</div>
-  )
-  if (error) return (
-    <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--terra)', fontSize: '14px' }}>
-      Could not load topics: {error}
-    </div>
-  )
+  // Resolves to the category id once the topic is saved, or null.
+  function handleAdd(name, getCategory) {
+    return attempt(async () => {
+      const id = await getCategory()
+      const { data, error } = await supabase.from('topics').insert({ name, category: id, paused: false }).select().single()
+      if (error) throw new Error(error.message)
+      setTopics(prev => [...prev, { ...data, total_facts: 0 }])
+      return id
+    }, `Couldn’t add ${name}`)
+  }
+
+  async function handleNewCategory(name, color) {
+    const id = await attempt(() => add(name, color), 'Couldn’t make that folder')
+    if (id) setCategory(id)
+    return id
+  }
+
+  const backdrop = <Backdrop ground="topics" />
+  if (loadError) return <>{backdrop}<Notice title="Couldn’t load your topics" onRetry={load}>{loadError}</Notice></>
+  if (loading) return <>{backdrop}<Notice title="Getting your topics…" /></>
+
+  // Topics whose category no longer has a folder still get one here.
+  const known = categories.map(c => c.id)
+  const folders = [...known, ...new Set(topics.map(t => t.category).filter(c => !known.includes(c)))]
 
   return (
-    <div style={{ maxWidth: '520px', margin: '0 auto', padding: '24px 20px 48px' }}>
-      <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '22px', color: 'var(--ink)', marginBottom: '24px' }}>
-        Topics
-      </h1>
+    <main className="page">
+      {backdrop}
+      <h1 className="display lg">What are you curious about?</h1>
+      <p className="lede">One of these turns into a fact on Telegram each day. Pause any you need a break from.</p>
 
-      {Object.keys(grouped).length === 0 && (
-        <p style={{ color: 'var(--ink3)', fontSize: '14px', marginBottom: '32px' }}>No topics yet. Add one below.</p>
+      <div className="desk">
+        <AddTopicForm category={category} onCategoryChange={setCategory} onAdd={handleAdd} nameRef={nameRef} />
+        <SurpriseMe topics={topics} onAdd={handleAdd} />
+      </div>
+
+      {problem && <p className="problem" role="alert">{problem}</p>}
+
+      <div className="categories">
+        {folders.map(id => {
+          const items = topics.filter(t => t.category === id).sort((a, b) => a.name.localeCompare(b.name))
+          return (
+            <section key={id} aria-label={labelOf(id)}>
+              <h2 className="tab" style={{ background: colorOf(id) }}>{labelOf(id)}</h2>
+              <ul className="topic-list" style={{ background: colorOf(id) }}>
+                {items.map(topic => (
+                  <TopicItem
+                    key={topic.id}
+                    topic={topic}
+                    onPause={(t, paused) => handleUpdate(t, { paused })}
+                    onRename={(t, name) => handleUpdate(t, { name })}
+                    onDelete={handleDelete}
+                  />
+                ))}
+                {items.length === 0 && (
+                  <li className="empty-folder">
+                    No topics in here yet
+                    <span className="idea-actions">
+                      <button className="btn-line" onClick={() => { setCategory(id); nameRef.current?.focus() }}>Add a topic</button>
+                      {canEdit && <button className="btn-line quiet" onClick={() => attempt(() => remove(id), 'Couldn’t remove that folder')}>Remove folder</button>}
+                    </span>
+                  </li>
+                )}
+              </ul>
+            </section>
+          )
+        })}
+        {canEdit && <NewCategory onCreate={handleNewCategory} />}
+      </div>
+
+      {removed && (
+        <div className="undo" role="status">
+          <span>{removed.topic.name} removed</span>
+          <button className="btn-line" onClick={handleUndo}>Undo</button>
+        </div>
       )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '28px', marginBottom: '40px' }}>
-        {Object.entries(grouped).map(([cat, items]) => (
-          <div key={cat}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: CATEGORY_COLORS[cat] }} />
-              <p style={{ fontSize: '11px', fontWeight: '600', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink3)' }}>
-                {cat}
-              </p>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {items.map(topic => (
-                <TopicItem
-                  key={topic.id}
-                  topic={topic}
-                  onPause={handlePause}
-                  onResume={handleResume}
-                  onRename={handleRename}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ padding: '20px', background: 'var(--cream2)', border: '0.5px solid var(--border)', borderRadius: '16px' }}>
-        <p style={{ fontSize: '13px', color: 'var(--ink3)', marginBottom: '12px' }}>Add a topic</p>
-        <AddTopicForm onAdd={handleAdd} />
-      </div>
-    </div>
+    </main>
   )
 }

@@ -1,232 +1,86 @@
-import { useState, useEffect } from 'react'
-import { supabase, isConfigured } from '../lib/supabase'
-import QuestionCard from '../components/QuestionCard'
-import ScoreScreen from '../components/ScoreScreen'
-import NotConfigured from '../components/NotConfigured'
+import { useState } from 'react'
+import { useCategories } from '../lib/categories'
+import { shortDay, today, weekKey, weekRange } from '../lib/dates'
+import { getProgress, getResults } from '../lib/results'
+import { useWeeks } from '../lib/useWeeks'
+import { isTaken, plural } from '../lib/weeks'
+import { Backdrop, LoopMark } from '../components/Drawings'
+import Notice from '../components/Notice'
+import WeekQuiz from '../components/WeekQuiz'
 
-const CATEGORY_COLORS = {
-  wine:    { color: '#C4603A', bg: '#FBF0EB' },
-  design:  { color: '#7B5EA7', bg: '#F5F0FF' },
-  science: { color: '#7A8C6E', bg: '#F2F6EE' },
-  culture: { color: '#C4933A', bg: '#FFFBF0' },
-}
+// Enough facts to cover this week and the one before it.
+const RECENT_FACTS = 30
+const PILE_LEFT = [6, 14, 2, 17, 8, 20, 11]
+const PILE_TILT = [-3, 2, -1.5, 3, -2.5, 1.5, -2]
 
-function formatWeekRange() {
-  const now = new Date()
-  const day = now.getDay()
-  const monday = new Date(now)
-  monday.setDate(now.getDate() - ((day + 6) % 7))
-  const sunday = new Date(monday)
-  sunday.setDate(monday.getDate() + 6)
-  const fmt = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-  return `${fmt(monday)} – ${fmt(sunday)}`
-}
+export default function QuizView({ onHistory }) {
+  const { weeks, loading, error, reload } = useWeeks(RECENT_FACTS)
+  const [playing, setPlaying] = useState(null)
 
-function startOfWeekISO() {
-  const now = new Date()
-  const day = now.getDay()
-  const monday = new Date(now)
-  monday.setDate(now.getDate() - ((day + 6) % 7))
-  monday.setHours(0, 0, 0, 0)
-  return monday.toISOString()
-}
+  if (playing) return <WeekQuiz week={playing} onBack={() => setPlaying(null)} onHistory={onHistory} />
 
-export default function QuizView() {
-  const [phase, setPhase] = useState('intro') // intro | questions | score
-  const [rows, setRows] = useState([])
-  const [questions, setQuestions] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const backdrop = <Backdrop ground="quiz" />
+  if (loading) return <>{backdrop}<Notice title="Getting your week…" /></>
+  if (error) return <>{backdrop}<Notice title="Couldn’t load the quiz" onRetry={reload}>{error}</Notice></>
 
-  // question flow
-  const [qIndex, setQIndex] = useState(0)
-  const [answers, setAnswers] = useState([])
-  const [selected, setSelected] = useState(null)
-  const [showExplanation, setShowExplanation] = useState(false)
+  const thisKey = weekKey(new Date())
+  const results = getResults()
+  const current = weeks.find(w => w.key === thisKey && w.questions.length)
+  const previous = weeks.find(w => w.key < thisKey && w.questions.length)
+  const missed = previous && !isTaken(previous, results) ? previous : null
 
-  useEffect(() => {
-    if (!isConfigured) { setLoading(false); return }
-    async function load() {
-      setLoading(true)
-      const { data, error } = await supabase.from('this_week_quiz').select('*')
-      if (error) { setError(error.message); setLoading(false); return }
-      setRows(data || [])
-      setLoading(false)
-    }
-    load()
-  }, [])
-
-  // Flatten nested questions into a flat list
-  function buildQuestions(data) {
-    return data.flatMap(row =>
-      (row.questions || []).map(q => ({
-        fact_id: row.fact_id,
-        topic_name: row.topic_name,
-        category: row.category,
-        question: q.question,
-        options: q.options,
-        correct_index: q.correct_index,
-        explanation: q.explanation,
-      }))
-    )
-  }
-
-  const totalQuestions = rows.reduce((sum, r) => sum + (r.questions?.length || 0), 0)
-
-  function handleStart() {
-    const qs = buildQuestions(rows)
-    setQuestions(qs)
-    setAnswers(new Array(qs.length).fill(null))
-    setQIndex(0)
-    setSelected(null)
-    setShowExplanation(false)
-    setPhase('questions')
-  }
-
-  function handleSelect(i) {
-    setSelected(i)
-    setShowExplanation(true)
-    setAnswers(prev => { const next = [...prev]; next[qIndex] = i; return next })
-  }
-
-  function handleNext() {
-    if (qIndex + 1 >= questions.length) {
-      markQuizzed()
-      setPhase('score')
-    } else {
-      setQIndex(q => q + 1)
-      setSelected(null)
-      setShowExplanation(false)
-    }
-  }
-
-  async function markQuizzed() {
-    await supabase
-      .from('facts')
-      .update({ quizzed: true })
-      .gte('sent_at', startOfWeekISO())
-  }
-
-  function handleRetry() {
-    setPhase('intro')
-    setSelected(null)
-    setShowExplanation(false)
-    setQIndex(0)
-    setAnswers([])
-  }
-
-  // Unique topics for intro tag cloud
-  const uniqueTopics = [...new Map(rows.map(r => [r.topic_name, r.category])).entries()]
-
-  if (!isConfigured) return <NotConfigured />
-
-  if (loading) return (
-    <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--ink3)' }}>Loading…</div>
-  )
-  if (error) return (
-    <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--terra)', fontSize: '14px' }}>
-      Could not load quiz: {error}
-    </div>
-  )
-
-  // ── SCORE ──
-  if (phase === 'score') {
-    return (
-      <div style={{ maxWidth: '520px', margin: '0 auto', padding: '24px 20px' }}>
-        <ScoreScreen questions={questions} answers={answers} onRetry={handleRetry} />
-      </div>
-    )
-  }
-
-  // ── QUESTIONS ──
-  if (phase === 'questions') {
-    const q = questions[qIndex]
-    const cat = CATEGORY_COLORS[q.category] || { color: 'var(--ink3)', bg: 'var(--cream3)' }
-    const isLast = qIndex + 1 >= questions.length
-
-    return (
-      <div style={{ maxWidth: '520px', margin: '0 auto', padding: '16px 20px 32px' }}>
-        {/* Progress bar */}
-        <div style={{ height: '4px', background: 'var(--cream3)', borderRadius: '2px', marginBottom: '20px', overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${((qIndex + 1) / questions.length) * 100}%`, background: 'var(--terra)', borderRadius: '2px', transition: 'width 0.3s ease' }} />
-        </div>
-
-        {/* Meta row */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <span style={{ fontSize: '12px', padding: '3px 10px', borderRadius: '20px', background: cat.bg, color: cat.color, fontWeight: '500' }}>
-            {q.topic_name}
-          </span>
-          <span style={{ fontSize: '13px', color: 'var(--ink3)' }}>{qIndex + 1} / {questions.length}</span>
-        </div>
-
-        <QuestionCard
-          question={q.question}
-          options={q.options}
-          selectedIndex={selected}
-          correctIndex={q.correct_index}
-          onSelect={handleSelect}
-        />
-
-        {showExplanation && (
-          <div style={{ marginTop: '16px', padding: '14px 16px', background: 'var(--sage-faint)', border: '0.5px solid var(--sage-light)', borderRadius: '12px', fontSize: '14px', color: 'var(--ink2)', lineHeight: '1.6' }}>
-            {q.explanation}
-          </div>
-        )}
-
-        {showExplanation && (
-          <button
-            onClick={handleNext}
-            style={{ marginTop: '20px', width: '100%', padding: '13px', background: 'var(--terra)', color: '#FFF8F5', borderRadius: '12px', fontSize: '15px', fontWeight: '500' }}
-          >
-            {isLast ? 'See results' : 'Next question'}
-          </button>
-        )}
-      </div>
-    )
-  }
-
-  // ── INTRO ──
   return (
-    <div style={{ maxWidth: '520px', margin: '0 auto', padding: '32px 20px' }}>
-      <div style={{ background: 'var(--cream2)', border: '0.5px solid var(--border)', borderRadius: '20px', padding: '28px 24px' }}>
-        <p style={{ fontSize: '11px', fontWeight: '600', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink3)', marginBottom: '8px' }}>
-          Weekly Quiz
-        </p>
-        <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '22px', color: 'var(--ink)', marginBottom: '4px' }}>
-          {formatWeekRange()}
-        </h1>
-
-        {rows.length === 0 ? (
-          <p style={{ color: 'var(--ink3)', fontSize: '14px', marginTop: '16px' }}>
-            No facts delivered this week yet. Come back after today's delivery!
-          </p>
-        ) : (
-          <>
-            <p style={{ fontSize: '14px', color: 'var(--ink3)', marginBottom: '20px' }}>
-              {totalQuestions} {totalQuestions === 1 ? 'question' : 'questions'} across {uniqueTopics.length} {uniqueTopics.length === 1 ? 'topic' : 'topics'}
-            </p>
-
-            {/* Topic pills */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '28px' }}>
-              {uniqueTopics.map(([name, category]) => {
-                const c = CATEGORY_COLORS[category] || { color: 'var(--ink3)', bg: 'var(--cream3)' }
-                return (
-                  <span key={name} style={{ fontSize: '13px', padding: '4px 12px', borderRadius: '20px', background: c.bg, color: c.color, fontWeight: '500' }}>
-                    {name}
-                  </span>
-                )
-              })}
-            </div>
-
-            <button
-              onClick={handleStart}
-              style={{ width: '100%', padding: '14px', background: 'var(--terra)', color: '#FFF8F5', borderRadius: '12px', fontSize: '15px', fontWeight: '500' }}
-            >
-              Start quiz
-            </button>
-          </>
+    <main className="home">
+      {backdrop}
+      <div className="home-text">
+        <p className="date">{today()}</p>
+        <h1 className="display xl">What stuck this week?</h1>
+        {current
+          ? <ThisWeek week={current} result={results[current.key]} onStart={() => setPlaying(current)} />
+          : <p className="lede">Nothing to quiz you on yet for {weekRange(thisKey)}. It fills up as facts arrive on Telegram.</p>}
+        {missed && (
+          <aside className="catch-up">
+            <p><strong>You missed {missed.range}.</strong><br />It’s still here, whenever you like.</p>
+            <button className="btn-line" onClick={() => setPlaying(missed)}>Catch up</button>
+          </aside>
         )}
       </div>
-    </div>
+      {current && <Pile facts={current.facts} />}
+    </main>
+  )
+}
+
+function ThisWeek({ week, result, onStart }) {
+  const total = week.questions.length
+  const done = getProgress(week.key, week.questions).length
+  const label = done ? `Carry on, ${done} of ${total} done` : result ? 'Try again' : 'Start the quiz'
+
+  return (
+    <>
+      <p className="lede">
+        {plural(total, 'question')} from the facts you got on Telegram, {week.range}.
+        {result && ` You got ${result.correct} of ${result.total} last time.`}
+      </p>
+      <button className="btn large" onClick={onStart}>{label}</button>
+    </>
+  )
+}
+
+function Pile({ facts }) {
+  const { colorOf } = useCategories()
+  return (
+    <ul className="pile" aria-label="This week’s topics" style={{ height: (facts.length - 1) * 50 + 170 }}>
+      {facts.map((fact, i) => (
+        <li key={fact.id} style={{ top: i * 50, left: `${PILE_LEFT[i % 7]}%`, transform: `rotate(${PILE_TILT[i % 7]}deg)` }}>
+          <div className="pile-deal" style={{ animationDelay: `${i * 0.08}s` }}>
+            <div className="pile-card" style={{ background: colorOf(fact.category) }}>
+              <LoopMark crayon width={170} height={78} />
+              <span className="display">{fact.topic_name}</span>
+              <span>{shortDay(fact.sent_at)}</span>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

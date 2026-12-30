@@ -1,75 +1,72 @@
-const CATEGORY_COLORS = {
-  wine:    '#C4603A',
-  design:  '#7B5EA7',
-  science: '#7A8C6E',
-  culture: '#C4933A',
+import { useEffect, useRef } from 'react'
+import { useCategories } from '../lib/categories'
+import { Stamp, Tick } from './Drawings'
+
+function headline(correct, total) {
+  if (correct === total) return 'All of it stuck'
+  if (correct * 2 >= total) return 'Most of it stuck'
+  return 'A fuzzy week. It happens.'
 }
 
-export default function ScoreScreen({ questions, answers, onRetry }) {
-  const correct = answers.filter((a, i) => a === questions[i].correct_index).length
-  const total = questions.length
-  const pct = total > 0 ? correct / total : 0
+export default function ScoreScreen({ week, questions, answers, onRetry, onHistory }) {
+  const { colorOf } = useCategories()
+  const headingRef = useRef(null)
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }) }, [])
 
-  // Per-topic breakdown
-  const topicMap = {}
+  const isRight = (q, i) => answers[i] === q.correct_index
+  const correct = questions.filter(isRight).length
+
+  // One entry per fact, since each fact has a few questions.
+  const facts = new Map()
   questions.forEach((q, i) => {
-    const key = q.topic_name || 'Unknown'
-    if (!topicMap[key]) topicMap[key] = { correct: 0, total: 0, category: q.category }
-    topicMap[key].total++
-    if (answers[i] === q.correct_index) topicMap[key].correct++
+    const entry = facts.get(q.fact_id) || { ...q, right: 0, total: 0 }
+    entry.total++
+    if (isRight(q, i)) entry.right++
+    facts.set(q.fact_id, entry)
   })
-
-  // SVG ring
-  const r = 52
-  const circ = 2 * Math.PI * r
-  const dash = pct * circ
+  const again = [...facts.values()].filter(f => f.right < f.total)
+  const stuck = [...facts.values()].filter(f => f.right === f.total)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '32px', padding: '8px 0 24px' }}>
-      {/* Circle */}
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <svg width="132" height="132" style={{ transform: 'rotate(-90deg)' }}>
-          <circle cx="66" cy="66" r={r} fill="none" stroke="var(--cream3)" strokeWidth="8" />
-          <circle
-            cx="66" cy="66" r={r}
-            fill="none"
-            stroke="var(--terra)"
-            strokeWidth="8"
-            strokeDasharray={`${dash} ${circ}`}
-            strokeLinecap="round"
-          />
-        </svg>
-        <div style={{ position: 'absolute', textAlign: 'center' }}>
-          <div style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', fontWeight: '600', color: 'var(--ink)', lineHeight: 1 }}>
-            {correct}
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '2px' }}>of {total}</div>
+    <main className="score">
+      <div className="score-text">
+        <p className="date">{week.range}</p>
+        <h1 className="display lg" ref={headingRef} tabIndex={-1}>{headline(correct, questions.length)}</h1>
+        <div className="stamp-tilt"><Stamp correct={correct} total={questions.length} size="big" /></div>
+        <div className="score-actions">
+          <button className="btn" onClick={onHistory}>Back to History</button>
+          <button className="btn-line solid" onClick={onRetry}>Try again</button>
         </div>
       </div>
-
-      <div style={{ width: '100%' }}>
-        <p style={{ fontSize: '11px', fontWeight: '600', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink3)', marginBottom: '12px' }}>
-          By topic
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {Object.entries(topicMap).map(([name, { correct: c, total: t, category }]) => (
-            <div key={name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--cream2)', borderRadius: '12px', border: '0.5px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '3px', height: '28px', borderRadius: '2px', background: CATEGORY_COLORS[category] || 'var(--ink3)', flexShrink: 0 }} />
-                <span style={{ fontSize: '14px', color: 'var(--ink)' }}>{name}</span>
-              </div>
-              <span style={{ fontSize: '13px', color: 'var(--ink3)', fontVariantNumeric: 'tabular-nums' }}>{c}/{t}</span>
-            </div>
-          ))}
-        </div>
+      <div className="score-sheet index-card">
+        {again.length > 0 && (
+          <>
+            <h2 className="display md">Worth another look</h2>
+            <ul className="again">
+              {again.map(f => (
+                <li key={f.fact_id} style={{ background: colorOf(f.category) }}>
+                  <div><span>{f.topic_name}</span><span>{f.right} of {f.total}</span></div>
+                  {f.fact_text}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {stuck.length > 0 && (
+          <>
+            <h2 className="display md">What stuck</h2>
+            <ul className="stuck">
+              {stuck.map(f => (
+                <li key={f.fact_id}>
+                  <span className="chip" style={{ background: colorOf(f.category) }} />
+                  {f.topic_name}
+                  <Tick />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
-
-      <button
-        onClick={onRetry}
-        style={{ padding: '12px 32px', background: 'var(--terra)', color: '#FFF8F5', borderRadius: '12px', fontSize: '15px', fontWeight: '500' }}
-      >
-        Try again
-      </button>
-    </div>
+    </main>
   )
 }

@@ -2,6 +2,7 @@ import dotenv from 'dotenv'
 dotenv.config({ override: true })
 
 import { run } from './generate-daily-fact.js'
+import { topUpSuggestions } from './suggest-topics.js'
 
 const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, QUIZ_URL } = process.env
 
@@ -37,6 +38,14 @@ run()
     await sendTelegramMessage(text)
     console.log('✓ Fact generated and sent to Telegram')
     console.log(`  Topic: ${topicName}`)
+
+    // The message is out by now, so a problem here must not fail the job.
+    try {
+      const count = await topUpSuggestions()
+      if (count) console.log(`✓ Added ${count} topic suggestions`)
+    } catch (err) {
+      console.warn('! Topic suggestions skipped:', err.message)
+    }
   })
   .catch(err => {
     console.error('✗ Failed:', err.message)
