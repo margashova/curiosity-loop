@@ -1,9 +1,9 @@
 import { useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 
-const LOOP = 'M2 23 C12 25 20 18 25 11 C30 4 38 3 40 9 C42 16 32 20 27 15 C22 9 28 2 42 2'
+const LOOP = 'M77 24.5 C69 15.5 59 12 49 12 C27.5 12 12.5 29 12.5 50 C12.5 71.5 29 87 49.5 86.5 C69 86 80 71 76.5 59 C74.8 51.2 67.6 46.8 60.4 47.3 C52.8 47.9 47.5 53.5 47.5 61.5 C47.5 70 54.9 75.4 64.5 75.4 C73.1 75.4 82.5 71.5 90.5 64'
 
-// Roughens edges so stamps and loops look hand-drawn.
+// Roughens edges so stamps look hand-drawn.
 export function CrayonFilter() {
   return (
     <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
@@ -15,10 +15,10 @@ export function CrayonFilter() {
   )
 }
 
-export function LoopMark({ title, strokeWidth = 2.4, crayon, ...size }) {
+export function LoopMark({ size }) {
   return (
-    <svg viewBox="0 0 44 30" {...(title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': true })} {...size}>
-      <path d={LOOP} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" filter={crayon ? 'url(#crayon-edge)' : undefined} />
+    <svg viewBox="6 4 91 91" width={size} height={size} aria-hidden="true">
+      <path d={LOOP} fill="none" stroke="currentColor" strokeWidth="8.5" strokeLinecap="round" />
     </svg>
   )
 }

@@ -50,7 +50,7 @@ export default function App() {
         <div className="wrap" style={{ zIndex: 1 }}>
           <header className="header">
             <button className="brand" onClick={() => go('home')} aria-label="Curiosity Loop, home">
-              <LoopMark width={44} height={30} strokeWidth={4} />
+              <LoopMark size={40} />
               <span className="display" aria-hidden="true">Curiosity Loop</span>
             </button>
             <nav className="nav" aria-label="Main">
